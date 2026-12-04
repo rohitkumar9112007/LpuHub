@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lpu-campus-hub-v2';
+const CACHE_NAME = 'lpu-campus-hub-v3';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',

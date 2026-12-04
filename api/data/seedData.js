@@ -13,6 +13,11 @@ export const users = [
     cgpa: 8.42,
     hostelBlock: 'BH-4 (Boys Hostel 4)',
     roomNo: '412-B',
+    laundryNo: 'T-680',
+    laundrySession: '2026-2027',
+    laundryIssueDate: '07/08/2026',
+    laundryComplaintNo: '79869-08166',
+    laundryDropDays: ['Monday', 'Thursday'],
     mentorName: 'Dr. Harpreet Singh',
     attendanceOverall: 84.8
   },
@@ -331,14 +336,14 @@ export const allTilesDefinition = [
   },
   {
     id: 'laundry-scanner',
-    name: 'Laundry Scanner',
-    hindiName: 'लॉन्ड्री स्कैनर',
-    badge: 'Scan Tag',
+    name: 'Laundry & ID Card',
+    hindiName: 'लॉन्ड्री कार्ड व स्कैनर',
+    badge: 'ID + QR',
     icon: 'QrCode',
     color: 'from-sky-600 to-blue-700',
     category: 'Hostel',
     hostellerOnly: true,
-    description: 'Scan laundry counter or bag tag to log garments'
+    description: 'Show Digital Laundry ID Card, scan bag tag & track orders'
   },
   {
     id: 'leave-gatepass',
@@ -664,17 +669,21 @@ export const initialMessScans = [
 export const initialLaundryOrders = [
   {
     id: 'LD-2026-8941',
+    slipNo: 'SLP-4091',
     garmentsCount: 8,
     breakdown: '3 Shirts, 2 Jeans, 1 Towel, 2 T-shirts',
     dropDate: '2026-10-18',
+    expectedReturnDate: '2026-10-21',
     status: 'READY_FOR_PICKUP',
     counter: 'BH-4 Laundry Desk'
   },
   {
     id: 'LD-2026-8720',
+    slipNo: 'SLP-3884',
     garmentsCount: 6,
     breakdown: '4 Kurtas, 2 Trousers',
     dropDate: '2026-10-14',
+    expectedReturnDate: '2026-10-17',
     status: 'COLLECTED',
     counter: 'BH-4 Laundry Desk'
   }

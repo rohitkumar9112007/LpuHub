@@ -41,6 +41,8 @@ let liveRMS = [...initialRMSRequests];
 let liveLeaves = [...initialLeaveRequests];
 let liveMessScans = [...initialMessScans];
 let liveLaundryOrders = [...initialLaundryOrders];
+const liveLaundryCards = {};
+const liveLaundryReminders = {};
 let liveLostFound = [...initialLostFoundItems];
 let liveEvents = [...initialEvents];
 let currentUserId = 'user-rohit';
@@ -261,19 +263,25 @@ app.post('/api/laundry/scan', (req, res) => {
       finalBreakdown = `${finalCount || 8} clothes logged via Scanner`;
     }
 
+    const dropDateObj = new Date();
+    const returnDateObj = new Date(dropDateObj);
+    returnDateObj.setDate(returnDateObj.getDate() + 3);
+
     const newOrder = {
       id: `LD-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      slipNo: `SLP-${Math.floor(1000 + Math.random() * 9000)}`,
       garmentsCount: finalCount || 8,
       breakdown: finalBreakdown,
       itemizedCategories: itemizedCategories || {},
-      dropDate: new Date().toISOString().split('T')[0],
+      dropDate: dropDateObj.toISOString().split('T')[0],
+      expectedReturnDate: returnDateObj.toISOString().split('T')[0],
       status: 'WASHING',
       counter: `${user.hostelBlock || 'BH-4'} Laundry Desk`
     };
     liveLaundryOrders.unshift(newOrder);
     return res.json({
       success: true,
-      message: `Laundry drop verified! Order ${newOrder.id} logged for ${newOrder.garmentsCount} clothes.`,
+      message: `Laundry drop verified! Slip ${newOrder.slipNo} issued for ${newOrder.garmentsCount} clothes. Return in 3 days (${newOrder.expectedReturnDate}).`,
       order: newOrder
     });
   } else {
@@ -291,6 +299,107 @@ app.post('/api/laundry/scan', (req, res) => {
 
 app.get('/api/laundry/orders', (req, res) => {
   return res.json({ success: true, orders: liveLaundryOrders });
+});
+
+function buildDefaultLaundryCard(user) {
+  const shortHostel = user.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4';
+  const hostelNo = user.roomNo ? `${shortHostel} - ${user.roomNo}` : shortHostel;
+
+  return {
+    vendorName: 'VITAL CLEAN',
+    subtitle: 'LPU LAUNDRY',
+    session: user.laundrySession || '2026-2027',
+    name: user.name || 'Rohit Kumar',
+    regNo: user.regNo || '12109842',
+    hostelNo,
+    laundryNo: user.laundryNo || 'T-680',
+    complaintNo: user.laundryComplaintNo || '79869-08166',
+    issueDate: user.laundryIssueDate || '07/08/2026',
+    dropDays: user.laundryDropDays || ['Monday', 'Thursday'],
+    maxClothesLimit: 9,
+    returnDays: 3,
+    avatar: user.avatar || '',
+    status: user.role === 'HOSTELLER' ? 'ACTIVE' : 'STANDARD',
+    updatedAt: new Date().toISOString()
+  };
+}
+
+app.get('/api/laundry/card', (req, res) => {
+  const user = users.find(u => u.id === currentUserId) || users[0];
+  const card = {
+    ...buildDefaultLaundryCard(user),
+    ...(liveLaundryCards[user.id] || {})
+  };
+  return res.json({ success: true, card });
+});
+
+app.put('/api/laundry/card', (req, res) => {
+  const user = users.find(u => u.id === currentUserId) || users[0];
+  const allowedFields = [
+    'session',
+    'name',
+    'regNo',
+    'hostelNo',
+    'laundryNo',
+    'complaintNo',
+    'issueDate',
+    'avatar'
+  ];
+
+  const updates = {};
+  for (const field of allowedFields) {
+    if (typeof req.body?.[field] === 'string') {
+      updates[field] = req.body[field].trim();
+    }
+  }
+  if (Array.isArray(req.body?.dropDays) && req.body.dropDays.length > 0) {
+    updates.dropDays = req.body.dropDays;
+  }
+
+  liveLaundryCards[user.id] = {
+    ...buildDefaultLaundryCard(user),
+    ...(liveLaundryCards[user.id] || {}),
+    ...updates,
+    updatedAt: new Date().toISOString()
+  };
+
+  return res.json({
+    success: true,
+    message: 'Digital Laundry ID Card updated!',
+    card: liveLaundryCards[user.id]
+  });
+});
+
+app.get('/api/laundry/reminders', (req, res) => {
+  const user = users.find(u => u.id === currentUserId) || users[0];
+  const reminders = liveLaundryReminders[user.id] || {
+    eveningBefore8pm: true,
+    morningOf8am: true,
+    dropDays: user.laundryDropDays || ['Monday', 'Thursday']
+  };
+  return res.json({ success: true, reminders });
+});
+
+app.put('/api/laundry/reminders', (req, res) => {
+  const user = users.find(u => u.id === currentUserId) || users[0];
+  const current = liveLaundryReminders[user.id] || {
+    eveningBefore8pm: true,
+    morningOf8am: true,
+    dropDays: user.laundryDropDays || ['Monday', 'Thursday']
+  };
+
+  liveLaundryReminders[user.id] = {
+    eveningBefore8pm: typeof req.body?.eveningBefore8pm === 'boolean' ? req.body.eveningBefore8pm : current.eveningBefore8pm,
+    morningOf8am: typeof req.body?.morningOf8am === 'boolean' ? req.body.morningOf8am : current.morningOf8am,
+    dropDays: Array.isArray(req.body?.dropDays) && req.body.dropDays.length > 0 ? req.body.dropDays : current.dropDays,
+    updatedAt: new Date().toISOString()
+  };
+
+  return res.json({
+    success: true,
+    message: 'Laundry reminder preferences saved!',
+    reminders: liveLaundryReminders[user.id]
+  });
 });
 
 // ==========================================
