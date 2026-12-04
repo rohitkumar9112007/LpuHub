@@ -110,13 +110,13 @@ export async function fetchMessHistory() {
   }
 }
 
-// Laundry QR Scanner endpoint
-export async function scanLaundryQR(action, garmentCount, bagCode) {
+// Laundry QR Scanner & Digital ID Card endpoints
+export async function scanLaundryQR(action, garmentCount, bagCode, breakdown, itemizedCategories) {
   try {
     const res = await fetch(`${API_BASE}/laundry/scan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, garmentCount, bagCode })
+      body: JSON.stringify({ action, garmentCount, bagCode, breakdown, itemizedCategories })
     });
     return await res.json();
   } catch (err) {
@@ -131,6 +131,56 @@ export async function fetchLaundryOrders() {
     return await res.json();
   } catch (err) {
     console.error(err);
+    return null;
+  }
+}
+
+export async function fetchLaundryCard() {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/card`);
+    if (!res.ok) throw new Error('Failed to fetch laundry card');
+    return await res.json();
+  } catch (err) {
+    console.warn('Using local laundry card details:', err);
+    return null;
+  }
+}
+
+export async function saveLaundryCard(cardDetails) {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/card`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cardDetails)
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Saved laundry card locally:', err);
+    return null;
+  }
+}
+
+export async function fetchLaundryReminders() {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/reminders`);
+    if (!res.ok) throw new Error('Failed to fetch reminders');
+    return await res.json();
+  } catch (err) {
+    console.warn('Using local laundry reminders:', err);
+    return null;
+  }
+}
+
+export async function saveLaundryReminders(reminders) {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/reminders`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reminders)
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Saved laundry reminders locally:', err);
     return null;
   }
 }

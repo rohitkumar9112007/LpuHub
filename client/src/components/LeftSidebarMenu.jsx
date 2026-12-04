@@ -65,7 +65,7 @@ export default function LeftSidebarMenu({
       title: 'Hostel & Dining',
       items: [
         { id: 'mess-scanner', label: 'Mess QR Scanner', icon: ScanLine, color: 'text-orange-400 bg-orange-500/10', badge: 'Scanner' },
-        { id: 'laundry-scanner', label: 'Laundry Scanner (Clothes)', icon: QrCode, color: 'text-sky-400 bg-sky-500/10', badge: 'Jeans/Shirts' },
+        { id: 'laundry-scanner', label: 'Laundry & Digital ID Card', icon: QrCode, color: 'text-sky-400 bg-sky-500/10', badge: 'ID + QR' },
         { id: 'leave-gatepass', label: 'Leave & Gatepass QR', icon: LogOut, color: 'text-emerald-400 bg-emerald-500/10' }
       ]
     },

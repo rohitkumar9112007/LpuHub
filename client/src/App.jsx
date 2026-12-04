@@ -31,8 +31,10 @@ import {
   fetchMe,
   fetchTimetableToday,
   fetchTileConfig,
-  saveTileConfig
+  saveTileConfig,
+  fetchLaundryReminders
 } from './services/api';
+import { getLaundryScheduleStatus } from './utils/laundrySchedule';
 import {
   CalendarDays,
   Grid,
@@ -96,6 +98,8 @@ export default function App() {
   const [isAnnounceOpen, setIsAnnounceOpen] = useState(false);
   const [isMessScannerOpen, setIsMessScannerOpen] = useState(false);
   const [isLaundryScannerOpen, setIsLaundryScannerOpen] = useState(false);
+  const [laundryInitialTab, setLaundryInitialTab] = useState('overview');
+  const [laundryNotification, setLaundryNotification] = useState(null);
   const [isAssignmentOpen, setIsAssignmentOpen] = useState(false);
   const [isExamOpen, setIsExamOpen] = useState(false);
   const [isMarksResultsOpen, setIsMarksResultsOpen] = useState(false);
@@ -127,6 +131,68 @@ export default function App() {
       loadData();
     }
   }, [user]);
+
+  // Check active laundry reminder schedule (8:00 PM evening before / 8:00 AM morning of)
+  useEffect(() => {
+    if (!user || user.role !== 'HOSTELLER') return;
+    let cancelled = false;
+
+    const checkLaundryReminder = async () => {
+      const storageKey = `lpu_laundry_reminders_${user.id || user.regNo || 'default'}`;
+      let prefs = {
+        eveningBefore8pm: true,
+        morningOf8am: true,
+        dropDays: user.laundryDropDays || ['Monday', 'Thursday']
+      };
+      try {
+        const localRaw = localStorage.getItem(storageKey);
+        if (localRaw) {
+          prefs = { ...prefs, ...JSON.parse(localRaw) };
+        } else {
+          const res = await fetchLaundryReminders();
+          if (!cancelled && res?.success && res.reminders) {
+            prefs = { ...prefs, ...res.reminders };
+          }
+        }
+      } catch {
+        // Use defaults
+      }
+      if (cancelled) return;
+
+      const schedule = getLaundryScheduleStatus(prefs.dropDays);
+      const shortHostel = user.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4';
+      const nowHour = new Date().getHours();
+
+      if (schedule.isDropDayToday && prefs.morningOf8am && nowHour >= 8) {
+        setLaundryNotification({
+          id: 'auto-morning-8am',
+          slotType: 'morning',
+          timeLabel: '8:00 AM • Morning Of Drop Day',
+          title: 'LPU Touch • Laundry Drop Day Today',
+          body: `Today is your ${shortHostel} drop day (up to 9 clothes). Tap to open your Laundry Pass.`
+        });
+      } else if (schedule.isTomorrowDropDay && prefs.eveningBefore8pm && nowHour >= 20) {
+        setLaundryNotification({
+          id: 'auto-evening-8pm',
+          slotType: 'evening',
+          timeLabel: '8:00 PM • Evening Before',
+          title: 'LPU Touch • Laundry Tomorrow',
+          body: `Laundry drop at ${shortHostel} is tomorrow (${schedule.upcomingFutureDropFormatted}). Pack up to 9 clothes — tap to open pass.`
+        });
+      }
+    };
+
+    checkLaundryReminder();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const openLaundryWithTab = (tab = 'overview') => {
+    setLaundryInitialTab(tab);
+    setIsLaundryScannerOpen(true);
+    setLaundryNotification(null);
+  };
 
   const handleLoginSuccess = (loggedUser) => {
     setUser(loggedUser);
@@ -219,7 +285,7 @@ export default function App() {
         break;
       case 'laundry-scanner':
       case 'laundry-qr':
-        setIsLaundryScannerOpen(true);
+        openLaundryWithTab('overview');
         break;
       case 'attendance':
         setIsAttendanceOpen(true);
@@ -449,12 +515,12 @@ export default function App() {
                       <div className="text-[10px] text-slate-400">Scan Meal Counter</div>
                     </button>
                     <button
-                      onClick={() => setIsLaundryScannerOpen(true)}
+                      onClick={() => openLaundryWithTab('overview')}
                       className="p-3 rounded-2xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-left transition group"
                     >
                       <QrCode className="w-5 h-5 text-sky-400 mb-1 group-hover:scale-110 transition-transform" />
-                      <div className="text-xs font-bold text-white">Laundry Drop</div>
-                      <div className="text-[10px] text-slate-400">Jeans, Shirts & Towels</div>
+                      <div className="text-xs font-bold text-white">Laundry & ID Card</div>
+                      <div className="text-[10px] text-slate-400">Pass, Reminders & 3d Return</div>
                     </button>
                   </div>
                 </div>
@@ -612,6 +678,20 @@ export default function App() {
               </div>
 
               <div
+                onClick={() => openLaundryWithTab('card')}
+                className="p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-sky-500/40 cursor-pointer flex items-start gap-3 transition"
+              >
+                <div className="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center flex-shrink-0">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-white">Laundry Reminders (8:00 PM / 8:00 AM)</h4>
+                  <p className="text-[11px] text-slate-300 mt-0.5">Tap to open your Laundry Pass & show at counter (up to 9 clothes, 3-day return).</p>
+                  <span className="text-[10px] text-sky-400 mt-1.5 block font-semibold">Tap to open Laundry Pass</span>
+                </div>
+              </div>
+
+              <div
                 onClick={() => setIsExamOpen(true)}
                 className="p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700 cursor-pointer flex items-start gap-3 transition"
               >
@@ -747,11 +827,15 @@ export default function App() {
           user={user}
         />
 
-        {/* 2. Laundry QR Scanner (Inserted instead of static QR) */}
+        {/* 2. Laundry Page, Pass, Reminders & In-Charge Verification */}
         <LaundryScannerModal
           isOpen={isLaundryScannerOpen}
           onClose={() => setIsLaundryScannerOpen(false)}
           user={user}
+          initialTab={laundryInitialTab}
+          onTriggerReminderNotification={(notif) => {
+            setLaundryNotification(notif);
+          }}
         />
 
         {/* 3. Course Assignments & Submissions */}
@@ -925,6 +1009,47 @@ export default function App() {
                 onClick={() => setShowInstallBanner(false)}
                 className="p-1 text-slate-400 hover:text-white transition cursor-pointer"
                 title="Dismiss"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Screen 5: Interactive Laundry Reminder Notification (Tap to Open Pass) */}
+        {laundryNotification && (
+          <div className="fixed top-4 right-4 left-4 md:left-auto md:w-96 z-[70] animate-fadeIn">
+            <div className="p-3.5 rounded-2xl bg-slate-900/95 border border-emerald-500/50 shadow-2xl backdrop-blur-md flex items-start gap-3">
+              <button
+                type="button"
+                onClick={() => openLaundryWithTab('card')}
+                className="flex-1 flex items-start gap-3 text-left group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0 border border-emerald-500/30">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase">
+                      {laundryNotification.timeLabel}
+                    </span>
+                  </div>
+                  <h4 className="text-xs font-extrabold text-white mt-0.5">
+                    {laundryNotification.title}
+                  </h4>
+                  <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                    {laundryNotification.body}
+                  </p>
+                  <div className="text-[10px] font-bold text-sky-400 mt-1.5 group-hover:underline">
+                    Tap notification to open Laundry Pass →
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLaundryNotification(null)}
+                className="p-1 text-slate-400 hover:text-white transition"
+                title="Dismiss notification"
               >
                 <X className="w-4 h-4" />
               </button>
