@@ -69,8 +69,8 @@ export default function LaundryRemindersPanel({
   const handlePreviewNotification = (slotType) => {
     const isEvening = slotType === 'evening';
     const title = isEvening
-      ? 'LPU Touch • Laundry Tomorrow (8:00 PM)'
-      : 'LPU Touch • Laundry Drop Day Today (8:00 AM)';
+      ? 'LPU Campus Hub • Laundry Tomorrow (8:00 PM)'
+      : 'LPU Campus Hub • Laundry Drop Day Today (8:00 AM)';
     const body = isEvening
       ? `Your ${hostelLabel} laundry drop is tomorrow (${schedule.upcomingFutureDropFormatted}). Pack up to 9 clothes — tap to open your Laundry Pass.`
       : `Today is your ${hostelLabel} laundry drop day! Up to 9 clothes allowed. Tap to show your Laundry Pass at the counter.`;
@@ -268,7 +268,7 @@ export default function LaundryRemindersPanel({
           <div className="flex items-center justify-between text-[10px]">
             <span className="flex items-center gap-1.5 font-bold text-sky-400">
               <Bell className="w-3 h-3" />
-              LPU Touch • Laundry Reminder
+              LPU Campus Hub • Laundry Reminder
             </span>
             <span className="font-mono text-slate-400">8:00 PM (Evening Before)</span>
           </div>

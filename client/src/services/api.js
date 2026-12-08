@@ -185,6 +185,31 @@ export async function saveLaundryReminders(reminders) {
   }
 }
 
+export async function fetchLaundryComplaints() {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/complaints`);
+    if (!res.ok) throw new Error('Failed to fetch laundry complaints');
+    return await res.json();
+  } catch (err) {
+    console.warn('Using local laundry complaints:', err);
+    return null;
+  }
+}
+
+export async function submitLaundryComplaint(payload) {
+  try {
+    const res = await fetch(`${API_BASE}/laundry/complaints`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return await res.json();
+  } catch (err) {
+    console.warn('Saved laundry complaint locally:', err);
+    return null;
+  }
+}
+
 // Assignments
 export async function fetchAssignments() {
   try {

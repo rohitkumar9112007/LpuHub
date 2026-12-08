@@ -168,7 +168,7 @@ export default function App() {
           id: 'auto-morning-8am',
           slotType: 'morning',
           timeLabel: '8:00 AM • Morning Of Drop Day',
-          title: 'LPU Touch • Laundry Drop Day Today',
+          title: 'LPU Campus Hub • Laundry Drop Day Today',
           body: `Today is your ${shortHostel} drop day (up to 9 clothes). Tap to open your Laundry Pass.`
         });
       } else if (schedule.isTomorrowDropDay && prefs.eveningBefore8pm && nowHour >= 20) {
@@ -176,7 +176,7 @@ export default function App() {
           id: 'auto-evening-8pm',
           slotType: 'evening',
           timeLabel: '8:00 PM • Evening Before',
-          title: 'LPU Touch • Laundry Tomorrow',
+          title: 'LPU Campus Hub • Laundry Tomorrow',
           body: `Laundry drop at ${shortHostel} is tomorrow (${schedule.upcomingFutureDropFormatted}). Pack up to 9 clothes — tap to open pass.`
         });
       }

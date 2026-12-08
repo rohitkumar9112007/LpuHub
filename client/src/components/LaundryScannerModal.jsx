@@ -14,7 +14,8 @@ import {
   Bell,
   CalendarDays,
   ShieldCheck,
-  LayoutGrid
+  LayoutGrid,
+  AlertTriangle
 } from 'lucide-react';
 import {
   scanLaundryQR,
@@ -25,6 +26,7 @@ import {
 import DigitalLaundryCard from './DigitalLaundryCard';
 import LaundryRemindersPanel from './LaundryRemindersPanel';
 import LaundryInchargeView from './LaundryInchargeView';
+import LaundryComplaintPanel from './LaundryComplaintPanel';
 import {
   getLaundryScheduleStatus,
   MAX_CLOTHES_LIMIT,
@@ -280,7 +282,7 @@ export default function LaundryScannerModal({
           <div className="flex items-center gap-2">
             <QrCode className="w-5 h-5 text-sky-200" />
             <div>
-              <h3 className="text-sm font-bold tracking-tight">LPU Touch • Laundry & Digital ID</h3>
+              <h3 className="text-sm font-bold tracking-tight">Hostel Laundry & Digital ID</h3>
               <p className="text-[10px] text-sky-100">
                 {shortHostel} • Drop Days: {schedule.dropDaysLabel} • Max {MAX_CLOTHES_LIMIT} Clothes
               </p>
@@ -365,6 +367,16 @@ export default function LaundryScannerModal({
           >
             <Shirt className="w-3.5 h-3.5" />
             <span>Orders ({orders.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('report')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
+              activeTab === 'report' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Report Issue</span>
           </button>
         </div>
 
@@ -456,8 +468,8 @@ export default function LaundryScannerModal({
                 </button>
               </div>
 
-              {/* Secondary Shortcuts: In-Charge Scan View & Count/Orders */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* Secondary Shortcuts: In-Charge Scan View, Count, Orders & Report Issue */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('incharge')}
@@ -502,6 +514,21 @@ export default function LaundryScannerModal({
                   </div>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('report')}
+                  className="p-3 rounded-2xl bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-left transition flex items-center justify-between"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-blue-400" />
+                      Report Clothes Issue
+                    </div>
+                    <div className="text-[10px] text-blue-200/80 mt-0.5">Missing, mixed-up or damaged item</div>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-blue-300" />
+                </button>
               </div>
 
               {/* Main Hand-In Path Guide */}
@@ -513,7 +540,7 @@ export default function LaundryScannerModal({
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
                     <div className="text-[10px] font-mono font-bold text-sky-400">STEP 1</div>
                     <div className="font-bold text-white mt-0.5">Arrive on Drop Day</div>
-                    <div className="text-[10px] text-slate-400">Open LPU Touch & tap Laundry</div>
+                    <div className="text-[10px] text-slate-400">Open LPU Campus Hub & tap Laundry</div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
                     <div className="text-[10px] font-mono font-bold text-emerald-400">STEP 2</div>
@@ -570,6 +597,15 @@ export default function LaundryScannerModal({
               dropDays={activeDropDays}
               onIssueSlip={handleInchargeIssueSlip}
               loading={loading}
+            />
+          )}
+
+          {/* LAUNDRY COMPLAINT / REPORT ISSUE SECTION */}
+          {activeTab === 'report' && (
+            <LaundryComplaintPanel
+              user={user}
+              card={cardSnapshot}
+              orders={orders}
             />
           )}
 

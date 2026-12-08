@@ -16,6 +16,7 @@ import {
   initialLeaveRequests,
   initialMessScans,
   initialLaundryOrders,
+  initialLaundryComplaints,
   initialLostFoundItems,
   initialEduResources,
   initialEvents
@@ -41,6 +42,7 @@ let liveRMS = [...initialRMSRequests];
 let liveLeaves = [...initialLeaveRequests];
 let liveMessScans = [...initialMessScans];
 let liveLaundryOrders = [...initialLaundryOrders];
+let liveLaundryComplaints = [...initialLaundryComplaints];
 const liveLaundryCards = {};
 const liveLaundryReminders = {};
 let liveLostFound = [...initialLostFoundItems];
@@ -399,6 +401,42 @@ app.put('/api/laundry/reminders', (req, res) => {
     success: true,
     message: 'Laundry reminder preferences saved!',
     reminders: liveLaundryReminders[user.id]
+  });
+});
+
+app.get('/api/laundry/complaints', (req, res) => {
+  return res.json({ success: true, complaints: liveLaundryComplaints });
+});
+
+app.post('/api/laundry/complaints', (req, res) => {
+  const user = users.find(u => u.id === currentUserId) || users[0];
+  const { issueType = 'Missing Item', details = '', bagCode, orderId } = req.body || {};
+
+  if (!details || !details.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: 'Please describe the issue with your clothes before submitting.'
+    });
+  }
+
+  const shortHostel = user.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4';
+  const newComplaint = {
+    id: `LC-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+    issueType,
+    bagCode: bagCode || `LPU-${user.roomNo || '412'}`,
+    orderId: orderId || (liveLaundryOrders[0]?.id || 'LATEST-BAG'),
+    details: details.trim(),
+    hostelBlock: shortHostel,
+    laundryNo: liveLaundryCards[user.id]?.laundryNo || user.laundryNo || 'T-680',
+    status: 'OPEN',
+    createdAt: new Date().toLocaleString()
+  };
+
+  liveLaundryComplaints.unshift(newComplaint);
+  return res.json({
+    success: true,
+    message: `Complaint ${newComplaint.id} submitted to ${shortHostel} laundry desk.`,
+    complaint: newComplaint
   });
 });
 

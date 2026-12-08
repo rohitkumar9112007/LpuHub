@@ -689,6 +689,20 @@ export const initialLaundryOrders = [
   }
 ];
 
+export const initialLaundryComplaints = [
+  {
+    id: 'LC-2026-3412',
+    issueType: 'Missing Item',
+    bagCode: 'LPU-BAG-412',
+    orderId: 'LD-2026-8941',
+    details: '1 Navy Blue Polo T-shirt (Size M) missing from returned laundry bag.',
+    hostelBlock: 'BH-4',
+    laundryNo: 'T-680',
+    status: 'IN_REVIEW',
+    createdAt: '2026-10-19 10:15 AM'
+  }
+];
+
 // 9. Lost & Found Items
 export const initialLostFoundItems = [
   {
