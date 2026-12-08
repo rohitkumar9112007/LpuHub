@@ -15,6 +15,7 @@ execSync('npm run build', { cwd: clientDir, stdio: 'inherit' });
 
 console.log('==> Mirroring client/dist to root dist for multi-target Vercel compatibility...');
 if (fs.existsSync(clientDist)) {
+  fs.rmSync(rootDist, { recursive: true, force: true });
   fs.cpSync(clientDist, rootDist, { recursive: true });
   console.log('==> Build completed successfully! (client/dist and dist are synced)');
 } else {
