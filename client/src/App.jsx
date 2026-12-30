@@ -26,6 +26,7 @@ import YourDostFullChatModal from './components/YourDostFullChatModal';
 import LeftSidebarMenu from './components/LeftSidebarMenu';
 import UniversityLoginScreen from './components/UniversityLoginScreen';
 import InstallAppModal from './components/InstallAppModal';
+import StudentProfileForm from './components/StudentProfileForm';
 
 import {
   fetchMe,
@@ -36,6 +37,7 @@ import {
 } from './services/api';
 import { supabase, buildAppUserFromSupabase } from './services/supabaseClient';
 import { listAttendance } from './services/attendanceService';
+import { fetchStudentProfile } from './services/profileService';
 import { computeOverallAttendance } from './utils/attendanceCalc';
 import { getLaundryScheduleStatus } from './utils/laundrySchedule';
 import {
@@ -61,7 +63,8 @@ import {
   Power,
   WifiOff,
   Download,
-  X
+  X,
+  Edit3
 } from 'lucide-react';
 
 export default function App() {
@@ -116,6 +119,8 @@ export default function App() {
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isYourDostFullChatOpen, setIsYourDostFullChatOpen] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileSavedToast, setProfileSavedToast] = useState('');
 
   // Load authenticated student data
   const loadData = async () => {
@@ -129,13 +134,64 @@ export default function App() {
     }
   };
 
+  const userId = user?.id || null;
+
   useEffect(() => {
-    if (user) {
+    if (userId) {
       loadData();
     }
-  }, [user]);
+  }, [userId]);
 
-  // Restore & sync Supabase Auth session + live attendance percentage
+  // Fetch student's profiles row when user.id changes (prevents re-render loops)
+  useEffect(() => {
+    if (!userId || user?.authProvider !== 'supabase') return;
+    let cancelled = false;
+
+    const loadProfileForUser = async () => {
+      try {
+        const profileRow = await fetchStudentProfile(userId);
+        if (cancelled || !profileRow) return;
+
+        setUser((prev) => {
+          if (!prev || prev.id !== userId) return prev;
+          const nextName = profileRow.full_name || prev.name;
+          const nextRegNo = profileRow.reg_no ?? prev.regNo;
+          const nextSection = profileRow.section ?? prev.section;
+          const nextHostel = profileRow.hostel_block ?? prev.hostelBlock;
+
+          if (
+            prev.name === nextName &&
+            prev.regNo === nextRegNo &&
+            prev.section === nextSection &&
+            prev.hostelBlock === nextHostel &&
+            prev.profileSynced
+          ) {
+            return prev;
+          }
+
+          const updated = {
+            ...prev,
+            name: nextName,
+            regNo: nextRegNo,
+            section: nextSection,
+            hostelBlock: nextHostel,
+            profileSynced: true
+          };
+          localStorage.setItem('lpu_hub_user', JSON.stringify(updated));
+          return updated;
+        });
+      } catch {
+        // Profile row may not exist yet; user can fill out StudentProfileForm
+      }
+    };
+
+    loadProfileForUser();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  // Restore & sync Supabase Auth session + profile + live attendance percentage
   useEffect(() => {
     let mounted = true;
 
@@ -145,7 +201,13 @@ export default function App() {
         if (!mounted) return;
         const supaUser = data?.session?.user;
         if (supaUser) {
-          const mapped = buildAppUserFromSupabase(supaUser);
+          let profileRow = null;
+          try {
+            profileRow = await fetchStudentProfile(supaUser.id);
+          } catch {
+            // Profile may not be created yet
+          }
+          const mapped = buildAppUserFromSupabase(supaUser, profileRow);
           try {
             const rows = await listAttendance(supaUser.id);
             if (mounted && rows.length > 0) {
@@ -173,10 +235,15 @@ export default function App() {
         setUser(null);
       } else if (session?.user) {
         const mapped = buildAppUserFromSupabase(session.user);
-        setUser((prev) => ({
-          ...mapped,
-          attendanceOverall: prev?.attendanceOverall ?? mapped.attendanceOverall
-        }));
+        setUser((prev) => {
+          if (prev && prev.id === mapped.id && prev.profileSynced) {
+            return prev;
+          }
+          return {
+            ...mapped,
+            attendanceOverall: prev?.attendanceOverall ?? mapped.attendanceOverall
+          };
+        });
       }
     });
 
@@ -188,15 +255,15 @@ export default function App() {
 
   // Check active laundry reminder schedule (8:00 PM evening before / 8:00 AM morning of)
   useEffect(() => {
-    if (!user || user.role !== 'HOSTELLER') return;
+    if (!userId || user?.role !== 'HOSTELLER') return;
     let cancelled = false;
 
     const checkLaundryReminder = async () => {
-      const storageKey = `lpu_laundry_reminders_${user.id || user.regNo || 'default'}`;
+      const storageKey = `lpu_laundry_reminders_${userId}`;
       let prefs = {
         eveningBefore8pm: true,
         morningOf8am: true,
-        dropDays: user.laundryDropDays || ['Monday', 'Thursday']
+        dropDays: user?.laundryDropDays || ['Monday', 'Thursday']
       };
       try {
         const localRaw = localStorage.getItem(storageKey);
@@ -214,7 +281,7 @@ export default function App() {
       if (cancelled) return;
 
       const schedule = getLaundryScheduleStatus(prefs.dropDays);
-      const shortHostel = user.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4';
+      const shortHostel = user?.hostelBlock ? user.hostelBlock.split(' ')[0] : 'Hostel';
       const nowHour = new Date().getHours();
 
       if (schedule.isDropDayToday && prefs.morningOf8am && nowHour >= 8) {
@@ -240,7 +307,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   const openLaundryWithTab = (tab = 'overview') => {
     setLaundryInitialTab(tab);
@@ -513,7 +580,7 @@ export default function App() {
                 <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Academic CGPA</div>
                 <div className="text-2xl font-black text-white mt-0.5">{user?.cgpa || '8.42'}</div>
                 <div className="text-[11px] text-slate-400 font-medium mt-1">
-                  Section {user?.section || 'K21KR'} • Sem 5
+                  {user?.section ? `Section ${user.section}` : 'Section Not Set'} • Sem {user?.semester || 6}
                 </div>
               </div>
               <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-500/15 via-slate-900 to-slate-900 border border-sky-500/30">
@@ -524,10 +591,11 @@ export default function App() {
                 </div>
               </div>
               <div className="p-3.5 rounded-2xl bg-gradient-to-br from-purple-500/15 via-slate-900 to-slate-900 border border-purple-500/30">
-                <div className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">Campus Services</div>
-                <div className="text-2xl font-black text-white mt-0.5">{user?.hostelBlock || 'BH-4'}</div>
+                <div className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">Hostel & ID</div>
+                <div className="text-2xl font-black text-white mt-0.5 truncate">{user?.hostelBlock || 'Hostel Not Set'}</div>
                 <div className="text-[11px] text-purple-300 font-medium mt-1">
-                  Room {user?.roomNo || '412-B'} • Mess Active
+                  {user?.regNo ? `Reg. ${user.regNo}` : 'Complete Profile'}
+                  {user?.roomNo ? ` • Room ${user.roomNo}` : ''}
                 </div>
               </div>
             </div>
@@ -596,7 +664,9 @@ export default function App() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg md:text-xl font-bold text-white">Full Academic Schedule</h2>
-                <p className="text-xs text-slate-400">Week 8 • Spring Semester 2026 • K21KR</p>
+                <p className="text-xs text-slate-400">
+                  Week 8 • Spring Semester 2026{user?.section ? ` • ${user.section}` : ''}
+                </p>
               </div>
               <button
                 onClick={() => setIsExamOpen(true)}
@@ -771,26 +841,49 @@ export default function App() {
 
         {/* TAB 5: PROFILE */}
         {activeTab === 'profile' && (
-          <div className="flex-1 p-4 md:p-6 animate-fadeIn space-y-4">
+          <div id="profile" className="flex-1 p-4 md:p-6 animate-fadeIn space-y-4">
             {/* Desktop 2-column layout */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               
-              {/* Left Column (5 cols on lg screen): ID Card */}
-              <div className="lg:col-span-5">
+              {/* Left Column (5 cols on lg screen): ID Card + Inline Edit Profile Form */}
+              <div className="lg:col-span-5 space-y-4">
                 <div className="p-5 rounded-3xl bg-gradient-to-tr from-slate-900 via-orange-950/40 to-slate-900 border border-orange-500/40 shadow-xl relative overflow-hidden">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80"}
-                      alt={user?.name}
-                      className="w-16 h-16 rounded-2xl object-cover ring-2 ring-orange-500/50 shadow"
-                    />
-                    <div>
-                      <h3 className="text-base font-bold text-white">{user?.name}</h3>
-                      <div className="text-xs font-mono text-orange-400 font-bold">{user?.regNo}</div>
-                      <div className="text-xs text-slate-300 mt-0.5">{user?.program || 'B.Tech CSE'}</div>
-                      <div className="text-[10px] text-slate-400">{user?.section || 'K21KR'} • {user?.role}</div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80"}
+                        alt={user?.name || 'Student'}
+                        className="w-16 h-16 rounded-2xl object-cover ring-2 ring-orange-500/50 shadow shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <h3 className="text-base font-bold text-white truncate">{user?.name || 'Student'}</h3>
+                        <div className="text-xs font-mono text-orange-400 font-bold truncate">
+                          {user?.regNo || 'Reg. No Not Set'}
+                        </div>
+                        <div className="text-xs text-slate-300 mt-0.5 truncate">
+                          {user?.section ? `Section ${user.section}` : 'Section Not Set'} • {user?.hostelBlock || 'Hostel Not Set'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">{user?.program || 'LPU Student'} • {user?.role}</div>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      id="btn-edit-profile"
+                      onClick={() => setIsEditingProfile((prev) => !prev)}
+                      className="px-2.5 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-300 hover:text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>{isEditingProfile ? 'Close' : 'Edit Profile'}</span>
+                    </button>
                   </div>
+
+                  {profileSavedToast && (
+                    <div className="mt-3 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>{profileSavedToast}</span>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-slate-800 text-center">
                     <div
@@ -805,14 +898,43 @@ export default function App() {
                       className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-emerald-500/50 cursor-pointer"
                     >
                       <div className="text-[10px] text-slate-400 uppercase font-bold">Attendance</div>
-                      <div className="text-base font-black text-emerald-400">{user?.attendanceOverall || '84.8'}%</div>
+                      <div className="text-base font-black text-emerald-400">
+                        {user?.attendanceOverall !== null && user?.attendanceOverall !== undefined ? user.attendanceOverall : '84.8'}%
+                      </div>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-                      <div className="text-[10px] text-slate-400 uppercase font-bold">Role</div>
-                      <div className="text-xs font-black text-orange-400">{user?.role}</div>
+                      <div className="text-[10px] text-slate-400 uppercase font-bold">Hostel</div>
+                      <div className="text-xs font-black text-orange-400 truncate">
+                        {user?.hostelBlock || 'Not Set'}
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                {isEditingProfile && (
+                  <StudentProfileForm
+                    user={user}
+                    onCancel={() => setIsEditingProfile(false)}
+                    onProfileSaved={(saved) => {
+                      setUser((prev) => {
+                        if (!prev) return prev;
+                        const updated = {
+                          ...prev,
+                          name: saved.full_name || prev.name,
+                          regNo: saved.reg_no ?? prev.regNo,
+                          section: saved.section ?? prev.section,
+                          hostelBlock: saved.hostel_block ?? prev.hostelBlock,
+                          profileSynced: true
+                        };
+                        localStorage.setItem('lpu_hub_user', JSON.stringify(updated));
+                        return updated;
+                      });
+                      setIsEditingProfile(false);
+                      setProfileSavedToast('Profile saved to Supabase!');
+                      setTimeout(() => setProfileSavedToast(''), 3000);
+                    }}
+                  />
+                )}
               </div>
 
               {/* Right Column (7 cols on lg screen): Actions */}

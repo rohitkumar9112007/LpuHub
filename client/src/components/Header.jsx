@@ -186,15 +186,18 @@ export default function Header({
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-slate-400 font-medium">{getGreeting()},</span>
-              <h2 className="text-sm md:text-base font-bold text-white tracking-tight">{user?.name || 'Rohit Kumar'}</h2>
+              <h2 className="text-sm md:text-base font-bold text-white tracking-tight">
+                {user?.name || 'Student'}
+              </h2>
             </div>
             <div className="flex items-center gap-2 text-[11px] md:text-xs text-slate-400 mt-0.5">
               <span className="font-mono text-orange-400 font-semibold bg-orange-500/10 px-1.5 py-0.2 rounded border border-orange-500/20">
-                {user?.regNo || '12109842'}
+                {user?.regNo || 'Reg. No Not Set'}
               </span>
               <span>•</span>
-              <span className="truncate max-w-[150px] sm:max-w-none">
-                {user?.section || 'K21KR'} ({user?.semester ? `Sem ${user.semester}` : 'Faculty'}) • {user?.program || 'B.Tech CSE'}
+              <span className="truncate max-w-[160px] sm:max-w-none">
+                {user?.section ? `Section ${user.section}` : 'Section Not Set'}
+                {user?.semester ? ` (Sem ${user.semester})` : ''} • {user?.program || 'LPU Student'}
               </span>
             </div>
           </div>
@@ -207,14 +210,19 @@ export default function Header({
               <span className="text-[10px] md:text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
                 Hosteller
               </span>
-              <span className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">{user.hostelBlock || 'BH-4'} • Room {user.roomNo || '412-B'}</span>
+              <span className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">
+                {user?.hostelBlock || 'Hostel Not Set'}
+                {user?.roomNo ? ` • Room ${user.roomNo}` : ''}
+              </span>
             </div>
           ) : user?.role === 'STUDENT' ? (
             <div className="inline-flex flex-col items-end">
               <span className="text-[10px] md:text-xs font-bold text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 rounded-full">
                 Day Scholar
               </span>
-              <span className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">{user?.busRoute || 'Bus Route 7'}</span>
+              <span className="text-[10px] md:text-[11px] text-slate-400 mt-0.5">
+                {user?.hostelBlock || user?.busRoute || 'Day Scholar'}
+              </span>
             </div>
           ) : (
             <div className="inline-flex flex-col items-end">

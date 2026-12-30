@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { loginUser } from '../services/api';
 import { supabase, buildAppUserFromSupabase } from '../services/supabaseClient';
+import { fetchStudentProfile, upsertStudentProfile } from '../services/profileService';
 
 export default function UniversityLoginScreen({ onLoginSuccess, onInstallApp, isInstalled }) {
   const [authPortal, setAuthPortal] = useState('supabase'); // 'supabase' | 'demo'
@@ -68,7 +69,7 @@ export default function UniversityLoginScreen({ onLoginSuccess, onInstallApp, is
           options: {
             data: {
               full_name: fullName.trim() || trimmedEmail.split('@')[0],
-              reg_no: regNoInput.trim() || '12109842',
+              reg_no: regNoInput.trim(),
               role: 'HOSTELLER'
             }
           }
@@ -81,7 +82,18 @@ export default function UniversityLoginScreen({ onLoginSuccess, onInstallApp, is
         }
 
         if (data?.session && data?.user) {
-          const mappedUser = buildAppUserFromSupabase(data.user);
+          let profileRow = null;
+          try {
+            profileRow = await upsertStudentProfile(data.user.id, {
+              full_name: fullName.trim() || trimmedEmail.split('@')[0],
+              reg_no: regNoInput.trim(),
+              section: '',
+              hostel_block: ''
+            });
+          } catch {
+            // Profile can be completed after login
+          }
+          const mappedUser = buildAppUserFromSupabase(data.user, profileRow);
           localStorage.setItem('lpu_hub_user', JSON.stringify(mappedUser));
           onLoginSuccess(mappedUser);
         } else {
@@ -103,7 +115,13 @@ export default function UniversityLoginScreen({ onLoginSuccess, onInstallApp, is
         }
 
         if (data?.user) {
-          const mappedUser = buildAppUserFromSupabase(data.user);
+          let profileRow = null;
+          try {
+            profileRow = await fetchStudentProfile(data.user.id);
+          } catch {
+            // Allow login even if profile row hasn't been created yet
+          }
+          const mappedUser = buildAppUserFromSupabase(data.user, profileRow);
           localStorage.setItem('lpu_hub_user', JSON.stringify(mappedUser));
           onLoginSuccess(mappedUser);
         }

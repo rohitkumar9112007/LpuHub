@@ -111,9 +111,11 @@ export default function LeftSidebarMenu({
               className="w-12 h-12 rounded-2xl object-cover ring-2 ring-orange-500/50 shadow"
             />
             <div className="flex-1 pr-6">
-              <h3 className="text-sm font-bold text-white tracking-tight line-clamp-1">{user?.name || 'Rohit Kumar'}</h3>
-              <div className="text-[11px] font-mono font-bold text-orange-400">{user?.regNo || '12109842'}</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">{user?.section || 'K21KR'} • {user?.role || 'HOSTELLER'}</div>
+              <h3 className="text-sm font-bold text-white tracking-tight line-clamp-1">{user?.name || 'Student'}</h3>
+              <div className="text-[11px] font-mono font-bold text-orange-400">{user?.regNo || 'Reg. No Not Set'}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {user?.section || 'No Section'} • {user?.hostelBlock || user?.role || 'HOSTELLER'}
+              </div>
             </div>
           </div>
 

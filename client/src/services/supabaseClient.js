@@ -15,31 +15,37 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 /**
- * Maps a Supabase Auth user object into the LPU Campus Hub user profile shape.
+ * Maps a Supabase Auth user + optional profiles row into the LPU Campus Hub user profile shape.
  */
-export function buildAppUserFromSupabase(supaUser) {
+export function buildAppUserFromSupabase(supaUser, profileRow = null) {
   if (!supaUser) return null;
   const meta = supaUser.user_metadata || {};
   const fallbackName = supaUser.email ? supaUser.email.split('@')[0] : 'LPU Student';
+
+  const fullName = profileRow?.full_name || meta.full_name || fallbackName;
+  const regNo = profileRow?.reg_no || meta.reg_no || '';
+  const section = profileRow?.section || meta.section || '';
+  const hostelBlock = profileRow?.hostel_block || meta.hostel_block || '';
 
   return {
     id: supaUser.id,
     supabaseUserId: supaUser.id,
     email: supaUser.email || '',
-    name: meta.full_name || fallbackName,
-    regNo: meta.reg_no || '12109842',
+    name: fullName,
+    regNo,
+    section,
+    hostelBlock,
     role: meta.role || 'HOSTELLER',
     avatar:
       meta.avatar_url ||
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
     program: meta.program || 'B.Tech Computer Science & Engineering',
-    section: meta.section || 'K21KR',
     semester: meta.semester || 6,
     cgpa: meta.cgpa || 8.42,
-    hostelBlock: meta.hostel_block || 'BH-4 (Boys Hostel 4)',
-    roomNo: meta.room_no || '412-B',
+    roomNo: meta.room_no || '',
     laundryNo: meta.laundry_no || 'T-680',
     attendanceOverall: meta.attendance_overall ?? null,
+    profileSynced: Boolean(profileRow),
     authProvider: 'supabase'
   };
 }
