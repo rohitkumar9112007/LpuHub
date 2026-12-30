@@ -34,6 +34,9 @@ import {
   saveTileConfig,
   fetchLaundryReminders
 } from './services/api';
+import { supabase, buildAppUserFromSupabase } from './services/supabaseClient';
+import { listAttendance } from './services/attendanceService';
+import { computeOverallAttendance } from './utils/attendanceCalc';
 import { getLaundryScheduleStatus } from './utils/laundrySchedule';
 import {
   CalendarDays,
@@ -132,6 +135,57 @@ export default function App() {
     }
   }, [user]);
 
+  // Restore & sync Supabase Auth session + live attendance percentage
+  useEffect(() => {
+    let mounted = true;
+
+    const syncSupabaseSession = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (!mounted) return;
+        const supaUser = data?.session?.user;
+        if (supaUser) {
+          const mapped = buildAppUserFromSupabase(supaUser);
+          try {
+            const rows = await listAttendance(supaUser.id);
+            if (mounted && rows.length > 0) {
+              mapped.attendanceOverall = computeOverallAttendance(rows).percentage;
+            }
+          } catch {
+            // Keep default if table not yet created
+          }
+          if (mounted) {
+            setUser(mapped);
+            localStorage.setItem('lpu_hub_user', JSON.stringify(mapped));
+          }
+        }
+      } catch {
+        // Ignore session check failure offline
+      }
+    };
+
+    syncSupabaseSession();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT') {
+        localStorage.removeItem('lpu_hub_user');
+        setUser(null);
+      } else if (session?.user) {
+        const mapped = buildAppUserFromSupabase(session.user);
+        setUser((prev) => ({
+          ...mapped,
+          attendanceOverall: prev?.attendanceOverall ?? mapped.attendanceOverall
+        }));
+      }
+    });
+
+    return () => {
+      mounted = false;
+      authSub?.subscription?.unsubscribe();
+    };
+  }, []);
+
   // Check active laundry reminder schedule (8:00 PM evening before / 8:00 AM morning of)
   useEffect(() => {
     if (!user || user.role !== 'HOSTELLER') return;
@@ -200,7 +254,12 @@ export default function App() {
     loadData();
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Ignore signout error offline
+    }
     localStorage.removeItem('lpu_hub_user');
     setUser(null);
     setIsLeftMenuOpen(false);
@@ -443,7 +502,9 @@ export default function App() {
             <div className="hidden md:grid md:grid-cols-4 gap-3 mb-4">
               <div className="p-3.5 rounded-2xl bg-gradient-to-br from-orange-500/15 via-slate-900 to-slate-900 border border-orange-500/30">
                 <div className="text-[11px] font-bold text-orange-400 uppercase tracking-wider">Attendance Status</div>
-                <div className="text-2xl font-black text-white mt-0.5">{user?.attendanceOverall || '84.8'}%</div>
+                <div className="text-2xl font-black text-white mt-0.5">
+                  {user?.attendanceOverall !== null && user?.attendanceOverall !== undefined ? user.attendanceOverall : '84.8'}%
+                </div>
                 <div className="text-[11px] text-emerald-400 font-semibold mt-1 flex items-center gap-1">
                   ✓ Safe Zone (Above 75% Rule)
                 </div>
@@ -919,6 +980,16 @@ export default function App() {
         <AttendanceModal
           isOpen={isAttendanceOpen}
           onClose={() => setIsAttendanceOpen(false)}
+          user={user}
+          onSupabaseLogin={handleLoginSuccess}
+          onAttendanceSynced={(overall) => {
+            setUser((prev) => {
+              if (!prev) return prev;
+              const next = { ...prev, attendanceOverall: overall.percentage };
+              localStorage.setItem('lpu_hub_user', JSON.stringify(next));
+              return next;
+            });
+          }}
         />
 
         {/* Campus Announcements */}
