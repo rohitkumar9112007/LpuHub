@@ -39,7 +39,10 @@ export default function LaundryComplaintPanel({ user, card, orders = [] }) {
   const shortHostel =
     card?.hostelNo?.split(' ')[0] ||
     (user?.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4');
-  const bagLabel = selectedOrderId || `BAG LPU-${user?.roomNo || '412'}`;
+  const bagLabel =
+    orders.find((o) => o.id === selectedOrderId)?.bag_number ||
+    selectedOrderId ||
+    `BAG LPU-${user?.roomNo || '412'}`;
   const complaintPhone = card?.complaintNo || user?.laundryComplaintNo || '79869-08166';
 
   useEffect(() => {
@@ -168,7 +171,7 @@ export default function LaundryComplaintPanel({ user, card, orders = [] }) {
             >
               {orders.map((ord) => (
                 <option key={ord.id} value={ord.id}>
-                  {ord.id} {ord.slipNo ? `(${ord.slipNo})` : ''} — {ord.garmentsCount} clothes ({ord.dropDate})
+                  {ord.bag_number || ord.id} — {ord.total_clothes ?? ord.garmentsCount} clothes ({(ord.created_at || '').split('T')[0] || ord.dropDate})
                 </option>
               ))}
               <option value={`BAG LPU-${user?.roomNo || '412'}`}>

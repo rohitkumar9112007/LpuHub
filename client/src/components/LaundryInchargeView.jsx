@@ -248,18 +248,18 @@ export default function LaundryInchargeView({
         <div className="p-3.5 rounded-2xl bg-slate-900 border-2 border-emerald-500/50 space-y-1.5 animate-fadeIn">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-white uppercase">
-              SLIP ISSUED • RETURN IN 3 DAYS
+              LOGGED TO SUPABASE • {issuedSlip.status || 'Dropped'}
             </span>
             <span className="font-mono text-xs font-bold text-emerald-400">
-              {issuedSlip.slipNo || issuedSlip.id}
+              {issuedSlip.bag_number || issuedSlip.slipNo || issuedSlip.id}
             </span>
           </div>
           <div className="text-xs text-slate-200">
-            Logged <strong>{issuedSlip.garmentsCount} clothes</strong> for{' '}
+            Logged <strong>{issuedSlip.total_clothes ?? issuedSlip.garmentsCount} clothes</strong> for{' '}
             <strong>{card?.name || user?.name}</strong> ({card?.laundryNo || 'T-680'}).
           </div>
           <div className="text-[11px] text-sky-300 font-semibold">
-            Expected Return Date: {issuedSlip.expectedReturnDate || schedule.expectedReturnFormatted}
+            Expected Return Date (3 days): {issuedSlip.expectedReturnDate || schedule.expectedReturnFormatted}
           </div>
         </div>
       )}

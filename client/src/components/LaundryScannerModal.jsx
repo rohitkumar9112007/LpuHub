@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X,
   QrCode,
@@ -15,20 +15,31 @@ import {
   CalendarDays,
   ShieldCheck,
   LayoutGrid,
-  AlertTriangle
+  AlertTriangle,
+  Trash2,
+  RefreshCw,
+  Database
 } from 'lucide-react';
 import {
-  scanLaundryQR,
-  fetchLaundryOrders,
   fetchLaundryReminders,
   saveLaundryReminders
 } from '../services/api';
+import { supabase } from '../services/supabaseClient';
+import {
+  LAUNDRY_STATUSES,
+  listLaundryLogs,
+  createLaundryLog,
+  updateLaundryLogStatus,
+  deleteLaundryLog
+} from '../services/laundryService';
 import DigitalLaundryCard from './DigitalLaundryCard';
 import LaundryRemindersPanel from './LaundryRemindersPanel';
 import LaundryInchargeView from './LaundryInchargeView';
 import LaundryComplaintPanel from './LaundryComplaintPanel';
 import {
   getLaundryScheduleStatus,
+  addDays,
+  formatShortDate,
   MAX_CLOTHES_LIMIT,
   RETURN_AFTER_DAYS
 } from '../utils/laundrySchedule';
@@ -49,6 +60,24 @@ function getReminderStorageKey(user) {
   return `lpu_laundry_reminders_${user?.id || user?.regNo || 'default'}`;
 }
 
+function formatLogTimestamp(iso) {
+  if (!iso) return 'Just now';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function computeReturnFromCreated(iso) {
+  const base = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(base.getTime())) return '';
+  return formatShortDate(addDays(base, RETURN_AFTER_DAYS));
+}
+
 export default function LaundryScannerModal({
   isOpen,
   onClose,
@@ -56,7 +85,9 @@ export default function LaundryScannerModal({
   initialTab = 'overview',
   onTriggerReminderNotification
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab); // 'overview' | 'card' | 'reminders' | 'incharge' | 'scan' | 'orders'
+  const userId = user?.id || null;
+
+  const [activeTab, setActiveTab] = useState(initialTab); // 'overview' | 'card' | 'reminders' | 'incharge' | 'scan' | 'orders' | 'report'
   const [quantities, setQuantities] = useState({
     jeans: 2,
     shirt: 2,
@@ -68,10 +99,17 @@ export default function LaundryScannerModal({
     jacket: 0,
     other: 0
   });
+  const [bagNumber, setBagNumber] = useState(
+    () => `BAG-${user?.laundryNo || user?.roomNo || user?.regNo || '01'}`
+  );
 
   const [orders, setOrders] = useState([]);
+  const [supaUserId, setSupaUserId] = useState(null);
   const [lastScannedOrder, setLastScannedOrder] = useState(null);
+  const [statusFeedback, setStatusFeedback] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [busyRowId, setBusyRowId] = useState(null);
   const [cardSnapshot, setCardSnapshot] = useState(null);
   const [reminders, setReminders] = useState(() => {
     const defaults = {
@@ -98,12 +136,61 @@ export default function LaundryScannerModal({
     }
   }, [isOpen, initialTab]);
 
+  // Fetch laundry_logs from Supabase once when user.id changes (no re-render loops)
+  const loadOrders = useCallback(async (targetUid) => {
+    if (!targetUid) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const rows = await listLaundryLogs(targetUid);
+      setOrders(rows);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Could not load laundry logs from Supabase.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isOpen) return;
+    let cancelled = false;
+
+    const initLaundryLogs = async () => {
+      setErrorMsg('');
+
+      setBagNumber(`BAG-${user?.laundryNo || user?.roomNo || user?.regNo || '01'}`);
+
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (cancelled) return;
+        const activeSupaId = data?.session?.user?.id || null;
+        setSupaUserId(activeSupaId);
+
+        if (activeSupaId) {
+          await loadOrders(activeSupaId);
+        } else {
+          setOrders([]);
+        }
+      } catch {
+        if (!cancelled) {
+          setSupaUserId(null);
+          setOrders([]);
+        }
+      }
+    };
+
+    initLaundryLogs();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isOpen, loadOrders]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
 
     const loadReminders = async () => {
       const res = await fetchLaundryReminders();
-      if (res && res.success && res.reminders) {
+      if (!cancelled && res && res.success && res.reminders) {
         setReminders((prev) => {
           let localSaved = null;
           try {
@@ -117,26 +204,19 @@ export default function LaundryScannerModal({
       }
     };
     loadReminders();
-  }, [isOpen, user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
-    if (isOpen) {
-      loadOrders();
-      if (activeTab === 'scan') {
-        startCamera();
-      } else {
-        stopCamera();
-      }
+    if (isOpen && activeTab === 'scan') {
+      startCamera();
     } else {
       stopCamera();
     }
     return () => stopCamera();
   }, [isOpen, activeTab]);
-
-  const loadOrders = async () => {
-    const res = await fetchLaundryOrders();
-    if (res && res.orders) setOrders(res.orders);
-  };
 
   const handleUpdateReminders = async (nextReminders) => {
     setReminders(nextReminders);
@@ -177,10 +257,8 @@ export default function LaundryScannerModal({
     });
   };
 
-  // Calculate total count
   const totalCount = Object.values(quantities).reduce((acc, qty) => acc + (qty || 0), 0);
 
-  // Build human-readable breakdown
   const buildBreakdownString = () => {
     const parts = [];
     CLOTHES_CATEGORIES.forEach((cat) => {
@@ -221,53 +299,120 @@ export default function LaundryScannerModal({
   };
 
   const handleDropScan = async () => {
+    setErrorMsg('');
+    setStatusFeedback('');
+
+    if (!supaUserId) {
+      setErrorMsg('Please sign in with your Supabase Email & Password account to log laundry bags.');
+      return;
+    }
     if (totalCount === 0) {
-      alert('Please add at least 1 clothing item before scanning.');
+      setErrorMsg('Please add at least 1 clothing item before scanning.');
       return;
     }
     if (totalCount > MAX_WASH_CAPACITY) {
-      alert(`Maximum ${MAX_WASH_CAPACITY} clothes are allowed per drop.`);
+      setErrorMsg(`Maximum ${MAX_WASH_CAPACITY} clothes are allowed per drop.`);
       return;
     }
 
     setLoading(true);
-    const breakdown = buildBreakdownString();
-    const res = await scanLaundryQR('DROP', totalCount, `LPU-BAG-${user?.roomNo || '412'}`, breakdown, quantities);
-    setLoading(false);
-    if (res && res.success) {
-      setLastScannedOrder(res.order);
-      loadOrders();
+    try {
+      const created = await createLaundryLog(supaUserId, {
+        bag_number: bagNumber.trim() || `BAG-${Date.now().toString().slice(-4)}`,
+        items_summary: buildBreakdownString(),
+        total_clothes: totalCount,
+        status: 'Dropped'
+      });
+      setOrders((prev) => [created, ...prev]);
+      setLastScannedOrder(created);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to save laundry drop to Supabase.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleInchargeIssueSlip = async (count) => {
-    setLoading(true);
-    const res = await scanLaundryQR(
-      'DROP',
-      count,
-      `LPU-BAG-${user?.roomNo || '412'}`,
-      `${count} clothes verified & counted at counter`,
-      null
-    );
-    setLoading(false);
-    if (res && res.success) {
-      loadOrders();
-      return res.order;
+    setErrorMsg('');
+    if (!supaUserId) {
+      setErrorMsg('Please sign in with your Supabase Email & Password account to issue slips.');
+      return null;
     }
-    return null;
+
+    setLoading(true);
+    try {
+      const created = await createLaundryLog(supaUserId, {
+        bag_number: bagNumber.trim() || `BAG-${Date.now().toString().slice(-4)}`,
+        items_summary: `${count} clothes verified & counted at counter`,
+        total_clothes: count,
+        status: 'Dropped'
+      });
+      setOrders((prev) => [created, ...prev]);
+      return created;
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to log verified laundry bag.');
+      return null;
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleCollectScan = async () => {
+    setErrorMsg('');
+    setStatusFeedback('');
+
+    if (!supaUserId) {
+      setErrorMsg('Please sign in with your Supabase Email & Password account.');
+      return;
+    }
+
+    const target = orders.find((o) => o.status !== 'Ready');
+    if (!target) {
+      setStatusFeedback('All logged bags are already marked Ready.');
+      return;
+    }
+
     setLoading(true);
-    const res = await scanLaundryQR('COLLECT');
-    setLoading(false);
-    if (res && res.success) {
-      alert('Laundry bag verified and marked as collected!');
-      loadOrders();
+    try {
+      const updated = await updateLaundryLogStatus(target.id, supaUserId, 'Ready');
+      setOrders((prev) => prev.map((o) => (o.id === target.id ? updated : o)));
+      setStatusFeedback(`Bag ${updated.bag_number} marked Ready for collection!`);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to update bag status.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const shortHostel = cardSnapshot?.hostelNo || (user?.hostelBlock ? user.hostelBlock.split(' ')[0] : 'BH-4');
+  const handleStatusChange = async (rowId, nextStatus) => {
+    if (!supaUserId) return;
+    setErrorMsg('');
+    setBusyRowId(rowId);
+    try {
+      const updated = await updateLaundryLogStatus(rowId, supaUserId, nextStatus);
+      setOrders((prev) => prev.map((o) => (o.id === rowId ? updated : o)));
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to update status.');
+    } finally {
+      setBusyRowId(null);
+    }
+  };
+
+  const handleDeleteLog = async (rowId) => {
+    if (!supaUserId) return;
+    setErrorMsg('');
+    setBusyRowId(rowId);
+    try {
+      await deleteLaundryLog(rowId, supaUserId);
+      setOrders((prev) => prev.filter((o) => o.id !== rowId));
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to delete laundry log.');
+    } finally {
+      setBusyRowId(null);
+    }
+  };
+
+  const shortHostel = cardSnapshot?.hostelNo || (user?.hostelBlock ? user.hostelBlock.split(' ')[0] : 'Hostel');
   const activeDropDays = reminders?.dropDays || cardSnapshot?.dropDays || ['Monday', 'Thursday'];
   const schedule = getLaundryScheduleStatus(activeDropDays);
 
@@ -311,9 +456,8 @@ export default function LaundryScannerModal({
         <div className="flex overflow-x-auto border-b border-slate-800 bg-slate-950/60 p-1 gap-1 no-scrollbar">
           <button
             onClick={() => setActiveTab('overview')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'overview' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'overview' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
             <span>Laundry Page</span>
@@ -321,9 +465,8 @@ export default function LaundryScannerModal({
 
           <button
             onClick={() => setActiveTab('card')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'card' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'card' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <CreditCard className="w-3.5 h-3.5" />
             <span>Laundry Pass</span>
@@ -331,9 +474,8 @@ export default function LaundryScannerModal({
 
           <button
             onClick={() => setActiveTab('reminders')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'reminders' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'reminders' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <Bell className="w-3.5 h-3.5" />
             <span>Reminders</span>
@@ -341,9 +483,8 @@ export default function LaundryScannerModal({
 
           <button
             onClick={() => setActiveTab('incharge')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'incharge' ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'incharge' ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>In-Charge View</span>
@@ -351,9 +492,8 @@ export default function LaundryScannerModal({
 
           <button
             onClick={() => { setActiveTab('scan'); setLastScannedOrder(null); }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'scan' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'scan' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <ScanLine className="w-3.5 h-3.5" />
             <span>Count & Scan</span>
@@ -361,19 +501,17 @@ export default function LaundryScannerModal({
 
           <button
             onClick={() => setActiveTab('orders')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'orders' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'orders' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <Shirt className="w-3.5 h-3.5" />
-            <span>Orders ({orders.length})</span>
+            <span>Logs ({orders.length})</span>
           </button>
 
           <button
             onClick={() => setActiveTab('report')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${
-              activeTab === 'report' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'
-            }`}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shrink-0 ${activeTab === 'report' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Report Issue</span>
@@ -382,11 +520,32 @@ export default function LaundryScannerModal({
 
         {/* Content */}
         <div className="p-4 overflow-y-auto flex-1 space-y-4">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {statusFeedback && (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{statusFeedback}</span>
+            </div>
+          )}
+
+          {!supaUserId && (activeTab === 'scan' || activeTab === 'orders') && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
+              <Database className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <strong>Supabase Sign-In Required for Cloud Logs:</strong> Sign in with your Email & Password account to save, update, and delete rows in your <code className="font-mono text-amber-300">laundry_logs</code> table.
+              </div>
+            </div>
+          )}
 
           {/* SCREEN 2: LAUNDRY PAGE (OVERVIEW) */}
           {activeTab === 'overview' && (
             <div className="space-y-4 animate-fadeIn">
-              {/* Top KPI Summary Cards: Next Drop Day, Up-to-9-Clothes, Expected 3-Day Return */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-slate-900 to-slate-900 border border-emerald-500/30 space-y-1">
                   <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
@@ -422,7 +581,6 @@ export default function LaundryScannerModal({
                 </div>
               </div>
 
-              {/* Primary Action Links: Pass & Reminders */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -468,7 +626,6 @@ export default function LaundryScannerModal({
                 </button>
               </div>
 
-              {/* Secondary Shortcuts: In-Charge Scan View, Count, Orders & Report Issue */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <button
                   type="button"
@@ -508,9 +665,9 @@ export default function LaundryScannerModal({
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
                       <Package className="w-4 h-4 text-amber-400" />
-                      Slips & Orders ({orders.length})
+                      Laundry Logs ({orders.length})
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Track wash status & 3-day return</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Update Dropped / Washing / Ready</div>
                   </div>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
                 </button>
@@ -531,7 +688,6 @@ export default function LaundryScannerModal({
                 </button>
               </div>
 
-              {/* Main Hand-In Path Guide */}
               <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
                 <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                   Main Hand-In Path at Counter
@@ -609,7 +765,7 @@ export default function LaundryScannerModal({
             />
           )}
 
-          {/* COUNT & SCAN CLOTHES */}
+          {/* COUNT & SCAN CLOTHES (LIVE SUPABASE INSERT) */}
           {activeTab === 'scan' && (
             <>
               {lastScannedOrder ? (
@@ -619,36 +775,47 @@ export default function LaundryScannerModal({
                   </div>
                   <div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-white uppercase tracking-wider">
-                      LAUNDRY SLIP ISSUED & LOGGED
+                      LAUNDRY BAG LOGGED TO SUPABASE ({lastScannedOrder.status})
                     </span>
                     <h4 className="text-base font-black text-white mt-1.5">
-                      {lastScannedOrder.slipNo || lastScannedOrder.id} ({lastScannedOrder.id})
+                      {lastScannedOrder.bag_number}
                     </h4>
                     <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-200 mt-2 text-left space-y-1">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">Itemized Clothes Logged:</div>
-                      <div className="font-semibold text-sky-400">{lastScannedOrder.breakdown}</div>
+                      <div className="font-semibold text-sky-400">{lastScannedOrder.items_summary}</div>
                       <div className="text-[10px] text-slate-400 pt-1 border-t border-slate-800 flex justify-between">
-                        <span>Total Quantity: <strong>{lastScannedOrder.garmentsCount} / {MAX_WASH_CAPACITY} clothes</strong></span>
-                        <span>{lastScannedOrder.counter}</span>
+                        <span>Total Quantity: <strong>{lastScannedOrder.total_clothes} / {MAX_WASH_CAPACITY} clothes</strong></span>
+                        <span>{formatLogTimestamp(lastScannedOrder.created_at)}</span>
                       </div>
                     </div>
                     <div className="text-[11px] text-sky-400 font-bold mt-2">
-                      Clothes returned after {RETURN_AFTER_DAYS} days • Expected Return: {lastScannedOrder.expectedReturnDate || schedule.expectedReturnFormatted}
+                      Expected Return (3 Days): {computeReturnFromCreated(lastScannedOrder.created_at) || schedule.expectedReturnFormatted}
                     </div>
                   </div>
-                  <button
-                    onClick={() => setLastScannedOrder(null)}
-                    className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md"
-                  >
-                    Scan Another Laundry Bag
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => setLastScannedOrder(null)}
+                      className="py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md"
+                    >
+                      Log Another Bag
+                    </button>
+                    <button
+                      onClick={() => {
+                        setLastScannedOrder(null);
+                        setActiveTab('orders');
+                      }}
+                      className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs"
+                    >
+                      View Laundry Logs
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
 
-                  {/* Left Column: Camera Viewfinder & Actions */}
+                  {/* Left Column: Camera Viewfinder & Bag Tag Input & Actions */}
                   <div className="md:col-span-5 space-y-3">
-                    <div className="relative rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-800 aspect-square max-h-[190px] md:max-h-[220px] flex items-center justify-center shadow-inner">
+                    <div className="relative rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-800 aspect-square max-h-[180px] md:max-h-[200px] flex items-center justify-center shadow-inner">
                       <video
                         ref={videoRef}
                         autoPlay
@@ -657,8 +824,7 @@ export default function LaundryScannerModal({
                         className="absolute inset-0 w-full h-full object-cover opacity-80"
                       />
 
-                      {/* Laser aiming reticle */}
-                      <div className="relative w-36 h-36 border-2 border-sky-500/40 rounded-2xl z-10 flex items-center justify-center">
+                      <div className="relative w-32 h-32 border-2 border-sky-500/40 rounded-2xl z-10 flex items-center justify-center">
                         <div className="absolute top-0 left-0 w-5 h-5 border-t-4 border-l-4 border-sky-400 rounded-tl-lg"></div>
                         <div className="absolute top-0 right-0 w-5 h-5 border-t-4 border-r-4 border-sky-400 rounded-tr-lg"></div>
                         <div className="absolute bottom-0 left-0 w-5 h-5 border-b-4 border-l-4 border-sky-400 rounded-bl-lg"></div>
@@ -671,24 +837,36 @@ export default function LaundryScannerModal({
                       </div>
                     </div>
 
-                    {/* Scan Actions */}
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                        Bag Number / Tag ID
+                      </label>
+                      <input
+                        type="text"
+                        value={bagNumber}
+                        onChange={(e) => setBagNumber(e.target.value)}
+                        placeholder="e.g. BAG-T-680"
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={handleDropScan}
-                        disabled={loading || totalCount === 0 || totalCount > MAX_WASH_CAPACITY}
+                        disabled={loading || totalCount === 0 || totalCount > MAX_WASH_CAPACITY || !supaUserId}
                         className="p-3 rounded-2xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 shadow-md disabled:opacity-50 transition active:scale-95"
                       >
                         <Package className="w-4 h-4" />
-                        Scan Bag & Drop ({totalCount})
+                        Drop Bag ({totalCount})
                       </button>
 
                       <button
                         onClick={handleCollectScan}
-                        disabled={loading}
-                        className="p-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-750 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 transition active:scale-95"
+                        disabled={loading || !supaUserId}
+                        className="p-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-750 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 disabled:opacity-50 transition active:scale-95"
                       >
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        Scan Desk & Collect
+                        Mark Latest Ready
                       </button>
                     </div>
                   </div>
@@ -708,27 +886,23 @@ export default function LaundryScannerModal({
                         </div>
 
                         <div className="text-right">
-                          <span className={`text-xs font-mono font-black px-2 py-0.5 rounded-full ${
-                            totalCount > MAX_WASH_CAPACITY
-                              ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                              : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
-                          }`}>
+                          <span className={`text-xs font-mono font-black px-2 py-0.5 rounded-full ${totalCount > MAX_WASH_CAPACITY
+                            ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                            : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                            }`}>
                             {totalCount} / {MAX_WASH_CAPACITY} Clothes
                           </span>
                         </div>
                       </div>
 
-                      {/* Capacity bar */}
                       <div className="w-full bg-slate-950 rounded-full h-1.5 overflow-hidden border border-slate-800">
                         <div
-                          className={`h-full transition-all duration-300 ${
-                            totalCount > MAX_WASH_CAPACITY ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-500 to-blue-500'
-                          }`}
+                          className={`h-full transition-all duration-300 ${totalCount > MAX_WASH_CAPACITY ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-500 to-blue-500'
+                            }`}
                           style={{ width: `${Math.min(100, (totalCount / MAX_WASH_CAPACITY) * 100)}%` }}
                         ></div>
                       </div>
 
-                      {/* Quick fill preset chips */}
                       <div className="flex gap-1.5 pt-1">
                         <button
                           onClick={handleStandardFill}
@@ -745,7 +919,6 @@ export default function LaundryScannerModal({
                       </div>
                     </div>
 
-                    {/* ITEM-BY-NAME GRID: 1 col on phone, 2 cols on tablet/PC */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[300px] overflow-y-auto pr-1">
                       {CLOTHES_CATEGORIES.map((cat) => {
                         const qty = quantities[cat.id] || 0;
@@ -786,7 +959,6 @@ export default function LaundryScannerModal({
                       })}
                     </div>
 
-                    {/* Current Summary Preview */}
                     <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-300">
                       <span className="text-slate-400 font-bold">Selected Breakdown: </span>
                       <strong className="text-sky-300">{buildBreakdownString()}</strong>
@@ -797,38 +969,126 @@ export default function LaundryScannerModal({
             </>
           )}
 
-          {/* LAUNDRY ORDERS & SLIPS HISTORY */}
+          {/* LIVE SUPABASE LAUNDRY LOGS (READ, UPDATE STATUS, DELETE) */}
           {activeTab === 'orders' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {orders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="p-3.5 rounded-2xl bg-slate-800/80 border border-slate-750 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold text-sky-400">
-                      {ord.id}{ord.slipNo ? ` • ${ord.slipNo}` : ''}
-                    </span>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      ord.status === 'READY_FOR_PICKUP' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                      ord.status === 'COLLECTED' ? 'bg-slate-700 text-slate-300' :
-                      'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                    }`}>
-                      {ord.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-300">
-                    <strong>{ord.garmentsCount} Clothes:</strong> {ord.breakdown}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 pt-1 border-t border-slate-700/60">
-                    <span>Dropped: {ord.dropDate}</span>
-                    {ord.expectedReturnDate && (
-                      <span className="text-emerald-300 font-semibold">Return (3d): {ord.expectedReturnDate}</span>
-                    )}
-                    <span>{ord.counter}</span>
-                  </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Supabase Laundry Logs ({orders.length})</span>
                 </div>
-              ))}
+                <div className="flex items-center gap-2">
+                  {supaUserId && (
+                    <button
+                      type="button"
+                      onClick={() => loadOrders(supaUserId)}
+                      disabled={loading}
+                      className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-semibold flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('scan')}
+                    className="px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Log Bag
+                  </button>
+                </div>
+              </div>
+
+              {loading && orders.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  Loading laundry logs from Supabase...
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-slate-950/70 border border-slate-800 text-center space-y-2">
+                  <div className="text-sm font-bold text-white">No laundry bags logged yet</div>
+                  <p className="text-xs text-slate-400">
+                    Use &quot;Count &amp; Scan&quot; to itemize your clothes and drop a bag to your Supabase laundry_logs table.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {orders.map((ord) => {
+                    const isBusy = busyRowId === ord.id;
+                    const expectedReturn = computeReturnFromCreated(ord.created_at);
+
+                    return (
+                      <div
+                        key={ord.id}
+                        className="p-3.5 rounded-2xl bg-slate-800/80 border border-slate-750 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-sky-400 truncate">
+                            {ord.bag_number}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ord.status === 'Ready'
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                : ord.status === 'Washing'
+                                  ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                }`}
+                            >
+                              {ord.status}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteLog(ord.id)}
+                              className="p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 disabled:opacity-40"
+                              title="Delete log"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="text-xs text-slate-300">
+                          <strong>{ord.total_clothes} Clothes:</strong> {ord.items_summary}
+                        </div>
+
+                        {/* Status Update Controls: Dropped | Washing | Ready */}
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {LAUNDRY_STATUSES.map((st) => {
+                            const active = ord.status === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={isBusy || active}
+                                onClick={() => handleStatusChange(ord.id, st)}
+                                className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition ${active
+                                  ? st === 'Ready'
+                                    ? 'bg-emerald-600/30 border-emerald-500 text-emerald-200'
+                                    : st === 'Washing'
+                                      ? 'bg-sky-600/30 border-sky-500 text-sky-200'
+                                      : 'bg-amber-600/30 border-amber-500 text-amber-200'
+                                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                                  } disabled:opacity-70`}
+                              >
+                                {st}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 pt-1 border-t border-slate-700/60">
+                          <span>Logged: {formatLogTimestamp(ord.created_at)}</span>
+                          {expectedReturn && (
+                            <span className="text-emerald-300 font-semibold">Return (3d): {expectedReturn}</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
